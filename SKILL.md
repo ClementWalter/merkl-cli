@@ -40,14 +40,14 @@ key. `--airdrops` reads `~/.config/merkl-cli/config.json`:
   "merkl_api_key": "<creator api key or op://vault/item/field>",
   "airdrops": {
     "campaign_types": ["<MERKL_TYPE>"],
-    "factories": {"1": "<airdrop-factory-address>"}
+    "factories": {"1": {"address": "<airdrop-factory-address>", "creator": "<airdrop-creator-address>"}}
   }
 }
 ```
 
 - `airdrops` (required): the Merkl campaign types that settle through a
-  confidential airdrop, and the airdrop factory Merkl derives their airdrops
-  from, per chain id.
+  confidential airdrop, and per chain id the airdrop factory Merkl derives
+  their airdrops from with the wallet that creates every airdrop through it.
 - `rpc` (required): `--rpc-url` and `$ETH_RPC_URL` take precedence. Public RPCs
   do not work: they cap `eth_getLogs` at 50 to 10k blocks or refuse history
   without a token (measured 2026-10). Logs are read in 10k-block chunks.
@@ -56,7 +56,8 @@ key. `--airdrops` reads `~/.config/merkl-cli/config.json`:
   its whole budget and says so on stderr.
 - A value starting with `op://` is read with `op read` (1Password CLI).
 - Without a config file, `$MERKL_AIRDROP_TYPES` (comma-separated types) and
-  `$MERKL_AIRDROP_FACTORIES` (`<chain-id>:<factory-address>`, comma-separated)
+  `$MERKL_AIRDROP_FACTORIES`
+  (`<chain-id>:<factory-address>:<airdrop-creator-address>`, comma-separated)
   stand in for `airdrops`. The Claude Desktop extension fills them, with
   `$ETH_RPC_URL` and `$MERKL_API_KEY`, from its settings.
 
@@ -158,11 +159,11 @@ stderr. Other records get `airdrop: null`. In text, the line ends with
 - **An airdrop-settled campaign's budget can be a mock.** Such a campaign pays in
   a Merkl mock of the reward token, so Merkl's amounts and statuses say nothing
   about payment. Holders are paid by a TokenOps `MerkleConfidentialAirdrop`
-  clone at the address Merkl derives from the factory, the campaign's creator
-  and the campaign id (EIP-1167 clone, CREATE2 salt
-  `keccak256(abi.encode(creator, campaignId))`), the same address Merkl encrypts
-  the rewards for. `--airdrops` reads that address: `not deployed` means no
-  holder can claim yet; `funded` is the sum of plaintext `Wrap` events into it,
+  clone at the address Merkl derives from the factory, the airdrop creator
+  configured with it (not the campaign's creator) and the campaign id (EIP-1167
+  clone, CREATE2 salt `keccak256(abi.encode(airdropCreator, campaignId))`), the
+  same address Merkl encrypts the rewards for. `--airdrops` reads that address:
+  `not deployed` means no holder can claim yet; `funded` is the sum of plaintext `Wrap` events into it,
   since the balance itself is encrypted.
 - **Merkl hands the unspent budget back to the creator.** When a fixed-APR
   campaign ends below its budget, Merkl scores the rest to its creator as a
