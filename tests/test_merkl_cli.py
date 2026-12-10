@@ -500,6 +500,17 @@ def test_creator_reward_sends_the_api_key():
     assert session.calls[0]["headers"] == {"X-API-Key": "creator-key"}
 
 
+def test_creator_reward_of_another_creators_campaign_is_unknown():
+    session = StubSession(Response(401, {"title": "Unauthorized"}))
+    assert MerklClient(session=session).creator_reward("0x" + "7c" * 32, CREATOR, 1, "other-key") is None
+
+
+def test_creator_reward_of_another_creators_campaign_warns(caplog):
+    session = StubSession(Response(401, {"title": "Unauthorized"}))
+    MerklClient(session=session).creator_reward("0x" + "7c" * 32, CREATOR, 1, "other-key")
+    assert "not its creator" in caplog.text
+
+
 def test_creator_reward_sums_the_breakdowns():
     breakdowns = [{"amount": "5"}, {"amount": "7"}]
     session = StubSession(Response(200, {"recipient": CREATOR, "breakdowns": breakdowns}))

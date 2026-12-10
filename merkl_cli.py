@@ -86,11 +86,16 @@ class MerklClient:
         self.base = base
 
     def get(
-        self, path: str, params: dict[str, Any], missing_ok: bool = False, headers: dict[str, str] | None = None
+        self,
+        path: str,
+        params: dict[str, Any],
+        missing_ok: bool = False,
+        headers: dict[str, str] | None = None,
+        unauthorized_ok: bool = False,
     ) -> Any:
         """One GET, retried on 429/5xx honoring `Retry-After`; any other failure is one line.
 
-        With `missing_ok`, a 404 answers None.
+        With `missing_ok`, a 404 answers None; with `unauthorized_ok`, a 401 or 403 does.
         """
         url = f"{self.base}/{path}"
         for attempt in range(1, RETRIES + 1):
@@ -110,6 +115,8 @@ class MerklClient:
                 time.sleep(wait)
                 continue
             if missing_ok and resp.status_code == 404:
+                return None
+            if unauthorized_ok and resp.status_code in (401, 403):
                 return None
             if not resp.ok:
                 raise click.ClickException(f"Merkl {resp.status_code} on {path}: {resp.text[:300]}")
@@ -132,17 +139,22 @@ class MerklClient:
             f"still full after {MAX_PAGES} pages of {PAGE_SIZE}; narrow it with --creator, --target or --chain"
         )
 
-    def creator_reward(self, campaign_id: str, creator: str, chain_id: int, api_key: str) -> int:
+    def creator_reward(self, campaign_id: str, creator: str, chain_id: int, api_key: str) -> int | None:
         """What Merkl scores to the campaign's own creator, in base units of the reward token.
 
         Merkl hands a campaign's unspent budget back to its creator as a reward (`end_campaign`).
         Only the creator's API key may read it: the leaderboard of a confidential campaign is hidden.
+        None when the key is another creator's, as for a partner's campaign.
         """
         answer = self.get(
             f"rewards/campaign/{campaign_id}/mine",
             {"recipient": creator, "chainId": chain_id},
             headers={"X-API-Key": api_key},
+            unauthorized_ok=True,
         )
+        if answer is None:
+            log.warning("%s: the Merkl API key is not its creator %s's; its airdrop is checked against its whole budget", campaign_id, creator)
+            return None
         if answer.get("recipient", "").lower() != creator.lower():
             raise click.ClickException(f"Merkl answered {campaign_id}'s creator reward for {answer.get('recipient')}")
         return sum(int(b["amount"]) for b in answer.get("breakdowns", []))
