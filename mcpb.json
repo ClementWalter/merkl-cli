@@ -31,7 +31,7 @@
     "airdrop_factories": {
       "type": "string",
       "title": "Airdrop factories",
-      "description": "Only for checking airdrops. <chain-id>:<factory-address>, comma-separated, e.g. 1:0x….",
+      "description": "Only for checking airdrops. <chain-id>:<factory-address>:<airdrop-creator-address>, comma-separated, e.g. 1:0x…:0x….",
       "required": false,
       "default": ""
     },

@@ -3,10 +3,11 @@
 Some Merkl campaign types pay in a Merkl mock of the reward token and settle through a
 confidential (ERC-7984) Merkle airdrop instead, so Merkl's data says nothing about real
 payment. Holders are paid by a TokenOps `MerkleConfidentialAirdrop` clone whose address
-Merkl itself derives from a reward-airdrop factory, the campaign's creator and the
-campaign id, and binds its encrypted rewards to. Which campaign types settle this way,
-and through which factory on each chain, is configuration (`airdrops` in the config file, or
-`$MERKL_AIRDROP_TYPES` and `$MERKL_AIRDROP_FACTORIES`). That clone is what this module reads: whether it exists, its
+Merkl itself derives from a reward-airdrop factory, the wallet that creates every airdrop
+through it (not the campaign's creator) and the campaign id, and binds its encrypted rewards
+to. Which campaign types settle this way, and through which factory and creator wallet on each
+chain, is configuration (`airdrops` in the config file, or `$MERKL_AIRDROP_TYPES` and
+`$MERKL_AIRDROP_FACTORIES`). That clone is what this module reads: whether it exists, its
 Merkle root, how much of the real token was wrapped into it (plaintext `Wrap` events
 on its confidential token), how many roots it has had and how many claims it served.
 """
@@ -71,9 +72,10 @@ CLAIMED_AND_UNWRAP = topic("ClaimedAndUnwrapInitiated(address,address,bytes32,by
 
 
 def predict_airdrop(factory: str, implementation: str, creator: str, campaign_id: str) -> str:
-    """The EIP-1167 clone address the factory deploys for `campaign_id` created by `creator`.
+    """The EIP-1167 clone address the factory deploys for `campaign_id` when `creator` calls it.
 
     The salt is `keccak256(abi.encode(creator, campaignId))`, the CREATE2 deployer the factory.
+    `creator` is the wallet that creates the airdrops, whoever created the campaign.
     """
     init_code = bytes.fromhex(
         "3d602d80600a3d3981f3363d3d373d3d3d363d73" + implementation[2:].lower() + "5af43d82803e903d91602b57fd5bf3"
@@ -135,22 +137,44 @@ def resolve_rpc(chain_id: int, flag: str | None, env: dict[str, str]) -> str:
 
 
 @dataclass(frozen=True)
+class Factory:
+    """A reward-airdrop factory and the wallet that creates every airdrop through it."""
+
+    address: str
+    creator: str
+
+
+@dataclass(frozen=True)
 class AirdropConfig:
     """Which campaign types settle through a confidential airdrop, and its factory on each chain."""
 
     campaign_types: frozenset[str]
-    factories: dict[int, str]
+    factories: dict[int, Factory]
 
 
-AIRDROP_CONFIG_EXAMPLE = '{"airdrops": {"campaign_types": ["<MERKL_TYPE>"], "factories": {"1": "<factory-address>"}}}'
+AIRDROP_CONFIG_EXAMPLE = (
+    '{"airdrops": {"campaign_types": ["<MERKL_TYPE>"], '
+    '"factories": {"1": {"address": "<factory-address>", "creator": "<airdrop-creator-address>"}}}}'
+)
+FACTORIES_FORMAT = "<chain-id>:<factory-address>:<airdrop-creator-address>, comma-separated"
 
 
-def parse_factories(value: str) -> dict[str, str]:
-    """`1:0xabc…,8453:0xdef…` as `{"1": "0xabc…", "8453": "0xdef…"}`."""
-    pairs = [item.split(":", 1) for item in value.split(",") if item.strip()]
-    if not pairs or any(len(pair) != 2 for pair in pairs):
-        raise click.UsageError(f"MERKL_AIRDROP_FACTORIES is {value!r}; write it as <chain-id>:<factory-address>, comma-separated")
-    return {chain.strip(): address.strip() for chain, address in pairs}
+def parse_factories(value: str) -> dict[str, dict[str, str]]:
+    """`1:0xabc…:0xdef…` as `{"1": {"address": "0xabc…", "creator": "0xdef…"}}`."""
+    triples = [[part.strip() for part in item.split(":")] for item in value.split(",") if item.strip()]
+    if not triples or any(len(triple) != 3 for triple in triples):
+        raise click.UsageError(f"MERKL_AIRDROP_FACTORIES is {value!r}; write it as {FACTORIES_FORMAT}")
+    return {chain: {"address": address, "creator": creator} for chain, address, creator in triples}
+
+
+def parse_factory(chain: str, entry: Any) -> Factory:
+    """One `factories` entry of the config file, which must name the factory and its airdrop creator."""
+    if not (isinstance(entry, dict) and entry.get("address") and entry.get("creator")):
+        raise click.UsageError(
+            f"airdrops.factories.{chain} in {CONFIG_PATH} is {entry!r}; write it as "
+            '{"address": "<factory-address>", "creator": "<airdrop-creator-address>"}'
+        )
+    return Factory(address=checksum(entry["address"]), creator=checksum(entry["creator"]))
 
 
 def load_airdrop_config(env: Mapping[str, str] | None = None) -> AirdropConfig:
@@ -169,7 +193,7 @@ def load_airdrop_config(env: Mapping[str, str] | None = None) -> AirdropConfig:
         )
     return AirdropConfig(
         campaign_types=frozenset(section["campaign_types"]),
-        factories={int(chain): checksum(address) for chain, address in section["factories"].items()},
+        factories={int(chain): parse_factory(chain, entry) for chain, entry in section["factories"].items()},
     )
 
 
@@ -319,13 +343,13 @@ def read_airdrop(chain: Chain, address: str, head: int) -> Airdrop:
     )
 
 
-def airdrops_for(chain: Chain, campaigns: Iterable[dict[str, Any]], factories: dict[int, str]) -> dict[str, Airdrop]:
+def airdrops_for(chain: Chain, campaigns: Iterable[dict[str, Any]], factories: dict[int, Factory]) -> dict[str, Airdrop]:
     """Each confidential campaign's airdrop, by campaign id, on the chain `chain` serves."""
     served = chain.chain_id()
     factory = factories.get(served)
     if factory is None:
         raise click.ClickException(f"no airdrop factory configured on chain {served}; configured: {sorted(factories)}")
-    implementation = chain.address_of(factory, "merkleImplementation()")
+    implementation = chain.address_of(factory.address, "merkleImplementation()")
     head = chain.head()
     here = []
     for record in campaigns:
@@ -333,7 +357,7 @@ def airdrops_for(chain: Chain, campaigns: Iterable[dict[str, Any]], factories: d
             here.append(record)
         else:
             log.warning("campaign %s pays on chain %s; the RPC serves %s", record["campaign_id"], record["distribution_chain_id"], served)
-    addresses = [predict_airdrop(factory, implementation, r["creator"], r["campaign_id"]) for r in here]
+    addresses = [predict_airdrop(factory.address, implementation, factory.creator, r["campaign_id"]) for r in here]
     with ThreadPoolExecutor(READ_WORKERS) as pool:
         read = list(pool.map(lambda a: read_airdrop(chain, a, head), addresses))
     return {r["campaign_id"]: airdrop for r, airdrop in zip(here, read)}

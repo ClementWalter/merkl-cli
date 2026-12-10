@@ -42,7 +42,10 @@ be owed, its roots and claims. It needs `~/.config/merkl-cli/config.json`:
 {
   "rpc": {"1": "<rpc-url>"},
   "merkl_api_key": "<creator api key, optional>",
-  "airdrops": {"campaign_types": ["<MERKL_TYPE>"], "factories": {"1": "<factory-address>"}}
+  "airdrops": {
+    "campaign_types": ["<MERKL_TYPE>"],
+    "factories": {"1": {"address": "<factory-address>", "creator": "<airdrop-creator-address>"}}
+  }
 }
 ```
 

@@ -23,7 +23,7 @@ import click
 import pytest
 from click.testing import CliRunner
 from rich.console import Console
-from test_airdrops import FACTORY, StubRpc
+from test_airdrops import AIRDROP_CREATOR, FACTORY, StubRpc
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import airdrops
@@ -44,7 +44,8 @@ from merkl_cli import (
 )
 
 NOW = 1_792_800_000  # 2026-10-23 UTC
-CREATOR = "0x3333333333333333333333333333333333333333"
+# A campaign creator other than the wallet that creates the airdrops.
+CREATOR = "0xcccccccccccccccccccccccccccccccccccccccc"
 
 
 def listed(campaign_id: str, **overrides):
@@ -151,7 +152,9 @@ def no_sleep(monkeypatch):
 
 
 # Campaigns of type CONFIDENTIAL settle through airdrops of test_airdrops' factory.
-AIRDROP_CONFIG = airdrops.AirdropConfig(campaign_types=frozenset({"CONFIDENTIAL"}), factories={1: FACTORY})
+AIRDROP_CONFIG = airdrops.AirdropConfig(
+    campaign_types=frozenset({"CONFIDENTIAL"}), factories={1: airdrops.Factory(address=FACTORY, creator=AIRDROP_CREATOR)}
+)
 
 
 def services(client, chain=None, api_key=None):

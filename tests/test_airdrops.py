@@ -40,7 +40,8 @@ from airdrops import (
 
 FACTORY = "0x1111111111111111111111111111111111111111"
 IMPLEMENTATION = "0x2222222222222222222222222222222222222222"
-CREATOR = "0x3333333333333333333333333333333333333333"
+# The wallet that creates airdrops through FACTORY.
+AIRDROP_CREATOR = "0x3333333333333333333333333333333333333333"
 AIRDROP = "0x7bF3f94fb31377D4Ba1ab3D088B9B062237D223B"
 CTOKEN = "0x6666666666666666666666666666666666666666"
 TOKEN = "0x7777777777777777777777777777777777777777"
@@ -49,7 +50,15 @@ TOKEN = "0x7777777777777777777777777777777777777777"
 def test_predict_airdrop_matches_create2():
     # `cast create2` over the same factory, implementation, salt and EIP-1167 init code.
     campaign = "0x4444444444444444444444444444444444444444444444444444444444444444"
-    assert predict_airdrop(FACTORY, IMPLEMENTATION, CREATOR, campaign) == AIRDROP
+    assert predict_airdrop(FACTORY, IMPLEMENTATION, AIRDROP_CREATOR, campaign) == AIRDROP
+
+
+def test_predict_airdrop_salts_with_the_airdrop_creator_not_the_campaign_creator():
+    # A mainnet campaign created by 0xd7AB…BB72, whose rewards Merkl encrypts for this address.
+    factory, implementation = "0x3c6a7Ae9f03a7c2c30938bae94a75491027d470C", "0xBB4e333d8767242e329Fd6407618a4306c28a501"
+    campaign = "0x6fac77cb7d098e4e558716061ae5f06edbdbfb19f42c0c66050c4e134356aaf7"
+    airdrop_creator = "0xC2399197cF01546E94EbACAFb0f021423842f979"
+    assert predict_airdrop(factory, implementation, airdrop_creator, campaign) == "0x52bafA5D585d5fDc4D0e66B1D4627Eb7BDdBf0B8"
 
 
 def test_checksum_is_eip55():
@@ -212,7 +221,11 @@ def test_resolve_api_key_skips_an_unfilled_setting(tmp_path, monkeypatch):
     assert resolve_api_key({"MERKL_API_KEY": "${user_config.merkl_api_key}"}) is None
 
 
-AIRDROP_ENV = {"MERKL_AIRDROP_TYPES": "TYPE_A, TYPE_B", "MERKL_AIRDROP_FACTORIES": f"1:{FACTORY}, 8453:{FACTORY}"}
+AIRDROP_ENV = {
+    "MERKL_AIRDROP_TYPES": "TYPE_A, TYPE_B",
+    "MERKL_AIRDROP_FACTORIES": f"1:{FACTORY}:{AIRDROP_CREATOR}, 8453:{FACTORY}:{AIRDROP_CREATOR}",
+}
+EXPECTED_FACTORY = airdrops.Factory(address=checksum(FACTORY), creator=checksum(AIRDROP_CREATOR))
 
 
 def test_load_airdrop_config_reads_types_from_the_environment(tmp_path, monkeypatch):
@@ -222,14 +235,31 @@ def test_load_airdrop_config_reads_types_from_the_environment(tmp_path, monkeypa
 
 def test_load_airdrop_config_reads_factories_from_the_environment(tmp_path, monkeypatch):
     monkeypatch.setattr(airdrops, "CONFIG_PATH", tmp_path / "absent.json")
-    assert load_airdrop_config(AIRDROP_ENV).factories == {1: checksum(FACTORY), 8453: checksum(FACTORY)}
+    assert load_airdrop_config(AIRDROP_ENV).factories == {1: EXPECTED_FACTORY, 8453: EXPECTED_FACTORY}
 
 
 def test_load_airdrop_config_then_reads_the_config(tmp_path, monkeypatch):
     config = tmp_path / "config.json"
-    config.write_text(json.dumps({"airdrops": {"campaign_types": ["TYPE_C"], "factories": {"1": FACTORY}}}))
+    factories = {"1": {"address": FACTORY, "creator": AIRDROP_CREATOR}}
+    config.write_text(json.dumps({"airdrops": {"campaign_types": ["TYPE_C"], "factories": factories}}))
     monkeypatch.setattr(airdrops, "CONFIG_PATH", config)
     assert load_airdrop_config({"MERKL_AIRDROP_TYPES": "${user_config.airdrop_types}"}).campaign_types == {"TYPE_C"}
+
+
+def test_load_airdrop_config_reads_the_factory_creator_from_the_config(tmp_path, monkeypatch):
+    config = tmp_path / "config.json"
+    factories = {"1": {"address": FACTORY, "creator": AIRDROP_CREATOR}}
+    config.write_text(json.dumps({"airdrops": {"campaign_types": ["TYPE_C"], "factories": factories}}))
+    monkeypatch.setattr(airdrops, "CONFIG_PATH", config)
+    assert load_airdrop_config({}).factories == {1: EXPECTED_FACTORY}
+
+
+def test_load_airdrop_config_rejects_a_factory_without_its_creator(tmp_path, monkeypatch):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"airdrops": {"campaign_types": ["TYPE_C"], "factories": {"1": FACTORY}}}))
+    monkeypatch.setattr(airdrops, "CONFIG_PATH", config)
+    with pytest.raises(click.UsageError, match="<airdrop-creator-address>"):
+        load_airdrop_config({})
 
 
 def test_load_airdrop_config_without_any_names_the_extension_settings(tmp_path, monkeypatch):
@@ -238,10 +268,10 @@ def test_load_airdrop_config_without_any_names_the_extension_settings(tmp_path, 
         load_airdrop_config({})
 
 
-@pytest.mark.parametrize("value", ["0xabc", "1:0xabc,8453"])
+@pytest.mark.parametrize("value", ["0xabc", "1:0xabc", "1:0xabc:0xdef,8453:0xabc"])
 def test_load_airdrop_config_rejects_malformed_factories(tmp_path, monkeypatch, value):
     monkeypatch.setattr(airdrops, "CONFIG_PATH", tmp_path / "absent.json")
-    with pytest.raises(click.UsageError, match="<chain-id>:<factory-address>"):
+    with pytest.raises(click.UsageError, match="<chain-id>:<factory-address>:<airdrop-creator-address>"):
         load_airdrop_config({"MERKL_AIRDROP_TYPES": "TYPE_A", "MERKL_AIRDROP_FACTORIES": value})
 
 
