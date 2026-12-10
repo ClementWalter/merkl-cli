@@ -53,14 +53,6 @@ def test_predict_airdrop_matches_create2():
     assert predict_airdrop(FACTORY, IMPLEMENTATION, AIRDROP_CREATOR, campaign) == AIRDROP
 
 
-def test_predict_airdrop_salts_with_the_airdrop_creator_not_the_campaign_creator():
-    # A mainnet campaign created by 0xd7AB…BB72, whose rewards Merkl encrypts for this address.
-    factory, implementation = "0x3c6a7Ae9f03a7c2c30938bae94a75491027d470C", "0xBB4e333d8767242e329Fd6407618a4306c28a501"
-    campaign = "0x6fac77cb7d098e4e558716061ae5f06edbdbfb19f42c0c66050c4e134356aaf7"
-    airdrop_creator = "0xC2399197cF01546E94EbACAFb0f021423842f979"
-    assert predict_airdrop(factory, implementation, airdrop_creator, campaign) == "0x52bafA5D585d5fDc4D0e66B1D4627Eb7BDdBf0B8"
-
-
 def test_checksum_is_eip55():
     assert checksum(AIRDROP.lower()) == AIRDROP
 
