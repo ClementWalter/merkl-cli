@@ -73,6 +73,17 @@ key. `--airdrops` reads `~/.config/merkl-cli/config.json`:
   the type Merkl lists now; `type` is the real one (see cancelled campaigns
   below). A cancelled campaign carries `cancelled_at` and `planned_end`.
   `merkl_url` is the campaign's page in Merkl's app.
+  Fields, flat strings unless noted: `campaign_id`, `type`, `merkl_type`,
+  `status`, `distribution_chain_id`/`compute_chain_id` (int), `creator`,
+  `target_token`, `target_symbol`, `opportunity`, `reward_token`,
+  `reward_symbol`, `reward_decimals` (int), `amount`, `amount_raw`, `apr_mode`,
+  `target_apr`, `start`, `end`, `computed_until`, `cancelled_at`,
+  `planned_end`, `has_overrides`/`hide_leaderboard` (bool), `created_at`,
+  `merkl_url`. Token fields are an address plus a `*_symbol` sibling, never an
+  object (`.reward_symbol`, not `.reward_token.symbol`). Any may be null. With
+  `--airdrops`, `airdrop` is null or an object: `address`, `deployed`, `root`,
+  `roots_set`, `token`, `underlying`, `funded`, `funded_raw`, `wraps`,
+  `claims`, `claimants`, `paused`.
 - `--raw`: Merkl's records untouched, with the opportunity attached.
 - `--pretty` (on `campaigns`): for a human at a terminal, never for parsing. One
   table per target token, titled with its type and opportunity, rows in window
