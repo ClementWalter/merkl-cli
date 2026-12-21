@@ -84,7 +84,11 @@ key. `--airdrops` reads `~/.config/merkl-cli/config.json`:
   `--airdrops`, `airdrop` is null or an object: `address`, `deployed`, `root`,
   `roots_set`, `token`, `underlying`, `funded`, `funded_raw`, `wraps`,
   `claims`, `claimants`, `paused`.
-- `--raw`: Merkl's records untouched, with the opportunity attached.
+- `--raw`: Merkl's records untouched, with the opportunity attached. The
+  normalized `--json` has no TVL and no live APR: read them here, as
+  `.Opportunity.tvl` (USD) and `.Opportunity.apr` (a percentage, 9.5 is 9.5%,
+  unlike `target_apr`), rather than calling the Merkl API by hand. Unsure of a
+  key, print `jq '.[0] | keys'` before filtering on it.
 - `--pretty` (on `campaigns`): for a human at a terminal, never for parsing. One
   table per target token, titled with its type and opportunity, rows in window
   order, colours, short ids; each campaign id links to its Merkl page, each
